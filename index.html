@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>내 여행 기록 - Travel Tracker</title>
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <!-- 카카오맵 API -->
+    <script type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=4dd5bf94d86581a54efd15880316f7e9&libraries=services" onload="console.log('✅ 카카오맵 API 로드 성공!'); window.kakaoMapReady = true;" onerror="console.error('❌ 카카오맵 API 로드 실패!'); window.kakaoMapReady = false;"></script>
+    
+    <!-- 대체 API 키 (테스트용) -->
+    <script>
+        // API 로드 실패 시 대체 키 시도
+        setTimeout(() => {
+            if (!window.kakaoMapReady) {
+                console.log('🔄 대체 API 키로 재시도...');
+                const script = document.createElement('script');
+                script.src = 'https://dapi.kakao.com/v2/maps/sdk.js?appkey=4dd5bf94d86581a54efd15880316f7e9&libraries=services';
+                script.onload = () => {
+                    console.log('✅ 대체 API 로드 성공!');
+                    window.kakaoMapReady = true;
+                    if (typeof initKakaoMap === 'function') {
+                        initKakaoMap();
+                    }
+                };
+                script.onerror = () => console.error('❌ 대체 API도 실패!');
+                document.head.appendChild(script);
+            }
+        }, 5000);
+    </script>
+    
+    <!-- Firebase SDK -->
+    <script type="module">
+        import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
+        import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged, updateProfile } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
+        import { getFirestore, collection, addDoc, getDocs, query, where, orderBy, onSnapshot, doc, updateDoc, deleteDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+        // Storage 기능 제거 (유료 서비스)
+        // import { getStorage, ref, uploadBytes, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js';
+        
+        // Firebase 설정 (Firebase 콘솔에서 복사한 설정을 여기에 붙여넣으세요)
+        const firebaseConfig = {
+            apiKey: "AIzaSyA50rhJOYWtJPOaKvZWqRc0vfeRf3mQLYU",
+            authDomain: "travel-tracker-8282f.firebaseapp.com",
+            projectId: "travel-tracker-8282f",
+            storageBucket: "travel-tracker-8282f.firebasestorage.app",
+            messagingSenderId: "790181111551",
+            appId: "1:790181111551:web:584c0458e8ec0036820eca",
+            measurementId: "G-M6VW9SY21Z"
+        };
+        
+        // ⚠️ 중요: 위의 설정을 Firebase 콘솔에서 복사한 실제 설정으로 교체하세요!
+        // Firebase 콘솔 > 프로젝트 설정 > 일반 > 웹 앱 > Firebase SDK 설정
+        
+        // Firebase 초기화
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        // Storage 기능 제거 (유료 서비스)
+        // const storage = getStorage(app);
+        
+        // Firebase 연결 오류 무시 설정
+        console.log('🔥 Firebase 초기화 완료');
+        
+        // 전역 변수로 설정
+        window.auth = auth;
+        window.db = db;
+        // Storage 기능 제거 (유료 서비스)
+        // window.storage = storage;
+        window.signInWithEmailAndPassword = signInWithEmailAndPassword;
+        window.createUserWithEmailAndPassword = createUserWithEmailAndPassword;
+        window.signInWithPopup = signInWithPopup;
+        window.GoogleAuthProvider = GoogleAuthProvider;
+        window.signOut = signOut;
+        window.onAuthStateChanged = onAuthStateChanged;
+        window.updateProfile = updateProfile;
+        window.collection = collection;
+        window.addDoc = addDoc;
+        window.getDocs = getDocs;
+        window.query = query;
+        window.where = where;
+        window.orderBy = orderBy;
+        window.onSnapshot = onSnapshot;
+        window.doc = doc;
+        window.updateDoc = updateDoc;
+        window.deleteDoc = deleteDoc;
+        // Storage 기능 제거 (유료 서비스)
+        // window.ref = ref;
+        // window.uploadBytes = uploadBytes;
+        // window.getDownloadURL = getDownloadURL;
+    </script>
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <h1>🗺️ 내 여행 기록</h1>
+            <p>방문한 여행지를 기록하고, 새로운 여행지를 발견해보세요!</p>
+            
+            <!-- 로그인 상태 표시 -->
+            <div id="auth-status" class="auth-status">
+                <div id="user-info" class="user-info" style="display: none;">
+                    <span id="user-email"></span>
+                    <button id="logout-btn" class="btn-secondary">로그아웃</button>
+                </div>
+                <div id="login-form" class="login-form">
+                    <input type="email" id="email-input" placeholder="이메일" class="auth-input">
+                    <input type="password" id="password-input" placeholder="비밀번호" class="auth-input">
+                    <button id="login-btn" class="btn-primary">로그인</button>
+                    <button id="register-btn" class="btn-secondary">회원가입</button>
+                    <button id="google-login-btn" class="btn-google">Google로 로그인</button>
+                </div>
+            </div>
+        </header>
+
+        <!-- 로그인 전 안내 메시지 -->
+        <div id="login-message" class="login-message">
+            <div class="login-message-content">
+                <h2>🔐 로그인이 필요합니다</h2>
+                <p>여행 기록을 시작하려면 먼저 로그인해주세요!</p>
+                <div class="login-benefits">
+                    <div class="benefit-item">
+                        <span class="benefit-icon">☁️</span>
+                        <span>클라우드에 안전하게 저장</span>
+                    </div>
+                    <div class="benefit-item">
+                        <span class="benefit-icon">📱</span>
+                        <span>여러 기기에서 동기화</span>
+                    </div>
+                    <div class="benefit-item">
+                        <span class="benefit-icon">📸</span>
+                        <span>사진도 안전하게 보관</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <main class="main-content" id="main-content" style="display: none;">
+            <!-- 한반도 지도 섹션 -->
+            <section class="map-section">
+                <h2>🗺️ 나의 여행 지도</h2>
+                <p>지도에서 도시를 클릭하여 여행 기록을 추가하세요! (지도에서만 추가 가능)</p>
+                <div class="map-container">
+                    <div id="kakao-map" class="kakao-map"></div>
+                </div>
+                <div class="map-legend">
+                    <div class="legend-item">
+                        <div class="legend-dot not-visited">⚫</div>
+                        <span>미방문 도시 (연한 회색 동그라미)</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-dot visited-once">⭐</div>
+                        <span>1회 방문 (노랑 별)</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-dot visited-multiple">⭐</div>
+                        <span>2회 이상 방문 (빨강 별)</span>
+                    </div>
+                </div>
+                
+                <!-- 간단한 통계 정보 -->
+                <div class="simple-stats">
+                    <span>📊 총 방문 도시: <strong id="total-cities">0</strong>개</span>
+                    <span>🏛️ 방문한 도: <strong id="visited-provinces">0</strong>개</span>
+                    <button onclick="testStatsUpdate()" style="margin-left: 10px; padding: 5px 10px; background: #48bb78; color: white; border: none; border-radius: 3px; cursor: pointer; font-size: 12px;">테스트</button>
+                    <button onclick="checkData()" style="margin-left: 5px; padding: 5px 10px; background: #4299e1; color: white; border: none; border-radius: 3px; cursor: pointer; font-size: 12px;">데이터</button>
+                </div>
+            </section>
+
+            <!-- 도별 정복율 섹션 -->
+            <section class="conquest-section">
+                <h2>도별 정복 현황</h2>
+                <div id="province-progress" class="progress-container">
+                    <!-- 도별 진행률이 여기에 표시됩니다 -->
+                </div>
+            </section>
+
+
+            <!-- 추천 여행지 섹션 -->
+            <section class="recommendations-section">
+                <h2>추천 여행지</h2>
+                <p>아직 방문하지 않은 도시들을 추천해드려요!</p>
+                <div id="recommendations" class="recommendations-grid">
+                    <!-- 추천 여행지들이 여기에 표시됩니다 -->
+                </div>
+            </section>
+        </main>
+        
+        <!-- 우측 패널 오버레이 -->
+        <div id="city-panel-overlay" class="city-panel-overlay" onclick="closeCityPanel()"></div>
+        
+        <!-- 우측 패널 (전체 화면) -->
+        <div id="city-panel" class="city-panel">
+            <div class="city-panel-header">
+                <h3 id="panel-city-name">도시 선택</h3>
+                <button class="close-panel" onclick="closeCityPanel()">&times;</button>
+            </div>
+            <div class="city-panel-content">
+                <button id="add-travel-to-city" class="btn-primary add-travel-btn">여행지 추가하기</button>
+                <div id="city-travel-list" class="city-travel-list">
+                    <!-- 해당 도시의 여행 기록이 여기에 표시됩니다 -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 도시 클릭 모달 -->
+    <div id="city-modal" class="city-modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 class="modal-title" id="modal-city-name">도시 선택</h3>
+                <button class="close-btn" onclick="hideCityModal()">&times;</button>
+            </div>
+            <div class="form-group">
+                <label for="modal-visit-date">방문 날짜:</label>
+                <input type="date" id="modal-visit-date">
+            </div>
+            <div class="form-group">
+                <label for="modal-travel-notes">여행 메모:</label>
+                <textarea id="modal-travel-notes" placeholder="여행에서의 특별한 기억이나 추천할 만한 곳을 적어보세요!"></textarea>
+            </div>
+            <div class="form-group">
+                <label for="modal-travel-photos">여행 사진:</label>
+                <input type="file" id="modal-travel-photos" multiple accept="image/*" class="file-input">
+                <div class="file-info">여러 장의 사진을 선택할 수 있습니다</div>
+            </div>
+            <button id="modal-add-travel-btn" class="btn-primary">여행지 추가</button>
+        </div>
+    </div>
+
+    <!-- 사진 모달 -->
+    <div id="photo-modal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closePhotoModal()">&times;</span>
+            <img id="modal-photo" src="" alt="여행 사진" class="modal-photo">
+        </div>
+    </div>
+
+    <!-- 회원가입 모달 -->
+    <div id="register-modal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeRegisterModal()">&times;</span>
+            <h2>회원가입</h2>
+            <form id="register-form" class="register-form">
+                <div class="form-group">
+                    <label for="register-name">이름:</label>
+                    <input type="text" id="register-name" placeholder="이름을 입력하세요" class="auth-input" required>
+                </div>
+                <div class="form-group">
+                    <label for="register-email">이메일:</label>
+                    <input type="email" id="register-email" placeholder="이메일을 입력하세요" class="auth-input" required>
+                </div>
+                <div class="form-group">
+                    <label for="register-password">비밀번호:</label>
+                    <input type="password" id="register-password" placeholder="비밀번호 (6자 이상)" class="auth-input" required>
+                </div>
+                <div class="form-group">
+                    <label for="register-password-confirm">비밀번호 확인:</label>
+                    <input type="password" id="register-password-confirm" placeholder="비밀번호를 다시 입력하세요" class="auth-input" required>
+                </div>
+                <button type="submit" class="btn-primary">회원가입</button>
+            </form>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
